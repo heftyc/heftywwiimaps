@@ -235,8 +235,8 @@ const ShipTimelineMapCanvas = ({ currentDateNum }) => {
     mapRef.current = new mapboxgl.Map({
       container: mapContainerRef.current,
       style: styleId,
-      center: [1, 1],
-      zoom: 2,
+      center: [-157.96, 21.36],
+      zoom: 3,
       //maxBounds: [
       //  [70, -15],
       //  [180, 60],
