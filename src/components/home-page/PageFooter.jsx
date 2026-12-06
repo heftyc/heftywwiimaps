@@ -4,7 +4,7 @@ import "./PageFooter.css";
 function PageFooter() {
   return (
     <footer>
-      <div>© 2024 Caleb Hefty</div>
+      <div>© 2026 Caleb Hefty</div>
       <div>
         heftywwiimaps@gmail.com | Source Code available{" "}
         <a

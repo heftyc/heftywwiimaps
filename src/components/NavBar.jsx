@@ -1,7 +1,7 @@
 import React, { useRef, useEffect, useState } from "react";
 import "./NavBar.css";
 import siteLogo from "../assets/images/war-maps-logo.png";
-function NavBar({ onButtonClicked }) {
+function NavBar({ onButtonClicked, pageTitle = "Kamikaze Hits on Allied Ships" }) {
   const [buttonText, setButtonText] = useState("About This Map");
 
   const handleButtonClicked = () => {
@@ -17,7 +17,7 @@ function NavBar({ onButtonClicked }) {
         <a href="/" className="home-link">
           <img className="site-logo" src={siteLogo} />
         </a>
-        Kamikaze Hits on Allied Ships
+        {pageTitle}
       </div>
       <button className="about" onClick={handleButtonClicked}>
         {buttonText}

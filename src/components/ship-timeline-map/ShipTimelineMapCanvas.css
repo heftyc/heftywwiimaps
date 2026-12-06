@@ -1,0 +1,56 @@
+.ship-timeline-map-container {
+  position: absolute;
+  z-index: -2;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+}
+
+.ship-timeline-map-placeholder {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background-color: var(--secondary-color, #c6c6c6);
+  color: #333;
+  z-index: 0;
+}
+
+.ship-timeline-map-placeholder p {
+  max-width: 28rem;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.ship-timeline-map-placeholder code {
+  font-size: 0.9em;
+}
+
+/* Constrain Mapbox popups when you add them later */
+.mapboxgl-popup {
+  max-width: calc(100vw - 20px) !important;
+  max-height: calc(100vh - 40px) !important;
+}
+
+.mapboxgl-popup-content {
+  max-width: 100% !important;
+  max-height: calc(100vh - 40px) !important;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+@media (max-width: 700px) {
+  .ship-timeline-map-container-anchor {
+    position-anchor: --timeline-anchor;
+    bottom: calc(anchor(top));
+  }
+  .ship-timeline-map-container-no-anchor {
+    bottom: 119px;
+  }
+}

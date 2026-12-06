@@ -3,7 +3,7 @@ import Map from "../components/kamikaze-map/Map.jsx";
 import NavBar from "../components/NavBar";
 import AboutPanel from "../components/kamikaze-map/AboutPanel.jsx";
 import Tutorial from "../components/kamikaze-map/Tutorial.jsx";
-import Timeline from "../components/kamikaze-map/Timeline.jsx";
+import Timeline from "../components/timeline/Timeline.jsx";
 
 function KamikazeMap() {
   const [maxDateNum] = useState(305);

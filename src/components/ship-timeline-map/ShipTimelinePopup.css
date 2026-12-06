@@ -1,0 +1,21 @@
+.ship-timeline-popup {
+  min-width: 110px;
+  padding: 4px 8px;
+  text-align: center;
+}
+
+.ship-timeline-popup-date-label {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #555;
+  margin-bottom: 2px;
+}
+
+.ship-timeline-popup-date-value {
+  font-family: var(--primary-font);
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--primary-color, #1a202e);
+}

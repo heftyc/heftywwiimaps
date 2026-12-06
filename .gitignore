@@ -3,6 +3,9 @@
 firebase.json
 .firebase
 
+#data
+public/data/
+
 #environment variables
 .env
 

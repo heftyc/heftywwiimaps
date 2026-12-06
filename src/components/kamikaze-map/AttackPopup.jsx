@@ -127,6 +127,7 @@ const getAircraftTypeName = (type, quantity) => {
     Judies: "Yokosuka D4Y Suisei Navy Carrier Dive bomber",
     Myrts: "Nakajima C6N Saiun Navy Carrier Reconnaissance Plane",
     Tojos: "Nakajima Ki-44 Shoki Army Type 2 Single-Seat Fighter",
+    Rufes: "Nakajima A6M2-N	Navy Type 2 Interceptor/Fighter-Bomber",
 
     // Other mappings will be added later
   };
@@ -156,6 +157,7 @@ const getAircraftTypeName = (type, quantity) => {
       Judies: "Judy",
       Myrts: "Myrt",
       Tojos: "Tojo",
+      Rufes: "Rufe",
       "Unidentified Bombers": "Unidentified Bomber",
       "Unidentified Fighters": "Unidentified Fighter",
       "Unidentified Planes": "Unidentified Plane",

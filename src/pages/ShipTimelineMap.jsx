@@ -1,0 +1,35 @@
+import React, { useState, useEffect } from "react";
+import NavBar from "../components/NavBar";
+import Timeline from "../components/timeline/Timeline.jsx";
+import ShipTimelineMapCanvas from "../components/ship-timeline-map/ShipTimelineMapCanvas.jsx";
+
+function ShipTimelineMap() {
+  const [maxDateNum] = useState(305);
+  const [currentDateNum, setCurrentDateNum] = useState(maxDateNum);
+
+  useEffect(() => {
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = originalOverflow;
+    };
+  }, []);
+
+  return (
+    <div style={{ maxHeight: "100vh" }}>
+      <NavBar
+        pageTitle="USS Enterprise (CV-6) Timeline Map"
+        onButtonClicked={() => {}}
+      />
+      <Timeline
+        startDate={new Date("1942-04-01")}
+        maxDateNum={maxDateNum}
+        currentDateNum={currentDateNum}
+        setCurrentDateNum={setCurrentDateNum}
+      />
+      <ShipTimelineMapCanvas currentDateNum={currentDateNum} />
+    </div>
+  );
+}
+
+export default ShipTimelineMap;
