@@ -22,6 +22,50 @@ const GEOJSON_POINTS_LAYER_ID = "ship-timeline-points-layer";
 const LINE_SOURCE_ID = "timeline-connection-line";
 const LINE_LAYER_ID = "timeline-connection-line-layer";
 
+const DEFAULT_DEPLOYMENT_COLOR = "#000000";
+
+// Maps numeric GeoJSON "Deployment" values to display colors.
+const DEPLOYMENT_COLOR_MAP = {
+  1: "#e6194b",
+  2: "#3cb44b",
+  3: "#4363d8",
+  4: "#f58231",
+  5: "#42d4f4",
+  6: "#911eb4",
+  7: "#f032e6",
+  8: "#bfef45",
+  9: "#fabed4",
+  10: "#469990",
+};
+
+const getDeploymentColor = (deployment) => {
+  if (
+    deployment === undefined ||
+    deployment === null ||
+    (typeof deployment === "string" && deployment.trim() === "")
+  ) {
+    return DEFAULT_DEPLOYMENT_COLOR;
+  }
+
+  const numericDeployment = Number(deployment);
+  if (!Number.isFinite(numericDeployment)) {
+    return DEFAULT_DEPLOYMENT_COLOR;
+  }
+
+  return DEPLOYMENT_COLOR_MAP[numericDeployment] ?? DEFAULT_DEPLOYMENT_COLOR;
+};
+
+const addDeploymentColorsToGeoJson = (geojson) => ({
+  ...geojson,
+  features: geojson.features.map((feature) => ({
+    ...feature,
+    properties: {
+      ...(feature.properties || {}),
+      _deploymentColor: getDeploymentColor(feature.properties?.Deployment),
+    },
+  })),
+});
+
 /**
  * Prevent line segments from wrapping around the globe when crossing the antimeridian.
  */
@@ -63,6 +107,7 @@ const extractSortedPoints = (features, maxDayCount = Infinity) => {
         pointsBySequence.set(sequence, {
           sequence,
           coordinates: f.geometry.coordinates,
+          color: getDeploymentColor(f.properties.Deployment),
         });
       }
     }
@@ -74,19 +119,23 @@ const extractSortedPoints = (features, maxDayCount = Infinity) => {
 };
 
 const upsertConnectionLine = (map, points) => {
-  const lineFeatures =
-    points.length >= 2
-      ? [
-          {
-            type: "Feature",
-            geometry: {
-              type: "LineString",
-              coordinates: unwrapLineCoords(points.map((p) => p.coordinates)),
-            },
-            properties: {},
-          },
-        ]
-      : [];
+  const lineFeatures = [];
+  if (points.length >= 2) {
+    const unwrappedCoords = unwrapLineCoords(points.map((p) => p.coordinates));
+    for (let i = 0; i < points.length - 1; i += 1) {
+      lineFeatures.push({
+        type: "Feature",
+        geometry: {
+          type: "LineString",
+          coordinates: [unwrappedCoords[i], unwrappedCoords[i + 1]],
+        },
+        properties: {
+          // Use the color of the point with the higher Sequence value (points are sorted ascending).
+          color: points[i + 1].color,
+        },
+      });
+    }
+  }
 
   const lineGeoJSON = {
     type: "FeatureCollection",
@@ -109,7 +158,7 @@ const upsertConnectionLine = (map, points) => {
         "line-cap": "round",
       },
       paint: {
-        "line-color": "#010c15",
+        "line-color": ["coalesce", ["get", "color"], DEFAULT_DEPLOYMENT_COLOR],
         "line-width": 3,
       },
     });
@@ -127,12 +176,13 @@ const updateGeoJsonTimeline = (map, geojson, maxDayCount) => {
 };
 
 const renderGeoJsonTimeline = (map, geojson, maxDayCount) => {
+  const coloredGeoJson = addDeploymentColorsToGeoJson(geojson);
   if (map.getSource(GEOJSON_SOURCE_ID)) {
-    map.getSource(GEOJSON_SOURCE_ID).setData(geojson);
+    map.getSource(GEOJSON_SOURCE_ID).setData(coloredGeoJson);
   } else {
     map.addSource(GEOJSON_SOURCE_ID, {
       type: "geojson",
-      data: geojson,
+      data: coloredGeoJson,
     });
   }
 
@@ -146,7 +196,11 @@ const renderGeoJsonTimeline = (map, geojson, maxDayCount) => {
       source: GEOJSON_SOURCE_ID,
       paint: {
         "circle-radius": 2.5,
-        "circle-color": "#000000",
+        "circle-color": [
+          "coalesce",
+          ["get", "_deploymentColor"],
+          DEFAULT_DEPLOYMENT_COLOR,
+        ],
         "circle-stroke-width": 1.3,
         "circle-stroke-color": "#FFFFFF",
       },
