@@ -23,6 +23,7 @@ const LINE_SOURCE_ID = "timeline-connection-line";
 const LINE_LAYER_ID = "timeline-connection-line-layer";
 
 const DEFAULT_DEPLOYMENT_COLOR = "#000000";
+const OTHER_DEPLOYMENT_OPACITY = 0.1;
 
 // Maps numeric GeoJSON "Deployment" values to display colors.
 const DEPLOYMENT_COLOR_MAP = {
@@ -38,21 +39,67 @@ const DEPLOYMENT_COLOR_MAP = {
   10: "#469990",
 };
 
-const getDeploymentColor = (deployment) => {
+const parseDeploymentValue = (deployment) => {
   if (
     deployment === undefined ||
     deployment === null ||
     (typeof deployment === "string" && deployment.trim() === "")
   ) {
-    return DEFAULT_DEPLOYMENT_COLOR;
+    return null;
   }
 
   const numericDeployment = Number(deployment);
-  if (!Number.isFinite(numericDeployment)) {
+  return Number.isFinite(numericDeployment) ? numericDeployment : null;
+};
+
+const getDeploymentColor = (deployment) => {
+  const numericDeployment = parseDeploymentValue(deployment);
+  if (numericDeployment === null) {
     return DEFAULT_DEPLOYMENT_COLOR;
   }
 
   return DEPLOYMENT_COLOR_MAP[numericDeployment] ?? DEFAULT_DEPLOYMENT_COLOR;
+};
+
+const extractDeploymentsFromGeoJson = (geojson) => {
+  const deploymentsByValue = new Map();
+
+  for (const feature of geojson.features) {
+    const deploymentValue = parseDeploymentValue(
+      feature.properties?.Deployment,
+    );
+    if (deploymentValue === null) {
+      continue;
+    }
+
+    const rawDayCount = feature.properties?.["Day Count"];
+    const dayCount =
+      rawDayCount !== undefined && rawDayCount !== null && rawDayCount !== ""
+        ? Number(rawDayCount)
+        : NaN;
+
+    const existing = deploymentsByValue.get(deploymentValue);
+    if (!existing) {
+      deploymentsByValue.set(deploymentValue, {
+        value: deploymentValue,
+        label: `Deployment ${deploymentValue}`,
+        color: getDeploymentColor(deploymentValue),
+        minDayCount: Number.isFinite(dayCount) ? dayCount : null,
+        maxDayCount: Number.isFinite(dayCount) ? dayCount : null,
+      });
+    } else if (Number.isFinite(dayCount)) {
+      if (existing.minDayCount === null || dayCount < existing.minDayCount) {
+        existing.minDayCount = dayCount;
+      }
+      if (existing.maxDayCount === null || dayCount > existing.maxDayCount) {
+        existing.maxDayCount = dayCount;
+      }
+    }
+  }
+
+  return Array.from(deploymentsByValue.values()).sort(
+    (a, b) => a.value - b.value,
+  );
 };
 
 const addDeploymentColorsToGeoJson = (geojson) => ({
@@ -61,6 +108,7 @@ const addDeploymentColorsToGeoJson = (geojson) => ({
     ...feature,
     properties: {
       ...(feature.properties || {}),
+      _deploymentValue: parseDeploymentValue(feature.properties?.Deployment),
       _deploymentColor: getDeploymentColor(feature.properties?.Deployment),
     },
   })),
@@ -108,6 +156,7 @@ const extractSortedPoints = (features, maxDayCount = Infinity) => {
           sequence,
           coordinates: f.geometry.coordinates,
           color: getDeploymentColor(f.properties.Deployment),
+          deployment: parseDeploymentValue(f.properties.Deployment),
         });
       }
     }
@@ -132,6 +181,7 @@ const upsertConnectionLine = (map, points) => {
         properties: {
           // Use the color of the point with the higher Sequence value (points are sorted ascending).
           color: points[i + 1].color,
+          deployment: points[i + 1].deployment,
         },
       });
     }
@@ -210,12 +260,53 @@ const renderGeoJsonTimeline = (map, geojson, maxDayCount) => {
   updateGeoJsonTimeline(map, geojson, maxDayCount);
 };
 
+const applyDeploymentOpacity = (map, selectedDeployment) => {
+  const isSelected = selectedDeployment !== null;
+
+  if (map.getLayer(GEOJSON_POINTS_LAYER_ID)) {
+    const pointOpacity = isSelected
+      ? [
+          "case",
+          ["==", ["get", "_deploymentValue"], selectedDeployment],
+          1,
+          0,
+        ]
+      : 1;
+    map.setPaintProperty(
+      GEOJSON_POINTS_LAYER_ID,
+      "circle-opacity",
+      pointOpacity,
+    );
+    map.setPaintProperty(
+      GEOJSON_POINTS_LAYER_ID,
+      "circle-stroke-opacity",
+      pointOpacity,
+    );
+  }
+
+  if (map.getLayer(LINE_LAYER_ID)) {
+    const lineOpacity = isSelected
+      ? [
+          "case",
+          ["==", ["get", "deployment"], selectedDeployment],
+          1,
+          OTHER_DEPLOYMENT_OPACITY,
+        ]
+      : 1;
+    map.setPaintProperty(LINE_LAYER_ID, "line-opacity", lineOpacity);
+  }
+};
+
 /**
  * Mapbox map for the ship timeline page. The style (VITE_SHIP_TIMELINE_MAPBOX_STYLE_ID)
  * should define line layers whose geometries are LineStrings or MultiLineStrings—
  * coordinates in the style are rendered as line segments on the map.
  */
-const ShipTimelineMapCanvas = ({ currentDateNum }) => {
+const ShipTimelineMapCanvas = ({
+  currentDateNum,
+  setCurrentDateNum,
+  onPauseTimeline,
+}) => {
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const popupRef = useRef(null);
@@ -224,8 +315,12 @@ const ShipTimelineMapCanvas = ({ currentDateNum }) => {
   const currentDateNumRef = useRef(currentDateNum);
   const updateVectorLineRef = useRef(null);
   const [browserType, setBrowserType] = useState("");
+  const [deployments, setDeployments] = useState([]);
+  const [selectedDeployment, setSelectedDeployment] = useState(null);
+  const selectedDeploymentRef = useRef(selectedDeployment);
 
   currentDateNumRef.current = currentDateNum;
+  selectedDeploymentRef.current = selectedDeployment;
 
   useEffect(() => {
     if (!styleId) {
@@ -267,6 +362,14 @@ const ShipTimelineMapCanvas = ({ currentDateNum }) => {
     const handlePointClick = (e) => {
       const feature = e.features?.[0];
       if (!feature || feature.geometry?.type !== "Point") {
+        return;
+      }
+
+      if (
+        selectedDeploymentRef.current !== null &&
+        parseDeploymentValue(feature.properties?.Deployment) !==
+          selectedDeploymentRef.current
+      ) {
         return;
       }
 
@@ -427,6 +530,7 @@ const ShipTimelineMapCanvas = ({ currentDateNum }) => {
             geojson.features.length > 0
           ) {
             geoJsonDataRef.current = geojson;
+            setDeployments(extractDeploymentsFromGeoJson(geojson));
             renderGeoJsonTimeline(map, geojson, currentDateNumRef.current);
             return;
           }
@@ -459,6 +563,23 @@ const ShipTimelineMapCanvas = ({ currentDateNum }) => {
   }, []);
 
   useEffect(() => {
+    if (selectedDeployment === null) {
+      return;
+    }
+
+    const activeDeployment = deployments.find(
+      (d) => d.value === selectedDeployment,
+    );
+    if (
+      activeDeployment &&
+      activeDeployment.minDayCount !== null &&
+      currentDateNum < activeDeployment.minDayCount
+    ) {
+      setSelectedDeployment(null);
+    }
+  }, [currentDateNum, selectedDeployment, deployments]);
+
+  useEffect(() => {
     const map = mapRef.current;
     if (!map) {
       return;
@@ -474,15 +595,93 @@ const ShipTimelineMapCanvas = ({ currentDateNum }) => {
     }
   }, [currentDateNum]);
 
+  useEffect(() => {
+    if (selectedDeployment === null) {
+      return;
+    }
+
+    const activeDeployment = deployments.find(
+      (d) => d.value === selectedDeployment,
+    );
+    if (
+      activeDeployment &&
+      activeDeployment.minDayCount !== null &&
+      currentDateNum < activeDeployment.minDayCount
+    ) {
+      setSelectedDeployment(null);
+    }
+  }, [currentDateNum, selectedDeployment, deployments]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) {
+      return;
+    }
+
+    applyDeploymentOpacity(map, selectedDeployment);
+  }, [selectedDeployment]);
+
+  const handleDeploymentClick = (deployment) => {
+    onPauseTimeline?.();
+
+    if (selectedDeployment === deployment.value) {
+      setSelectedDeployment(null);
+      return;
+    }
+
+    setSelectedDeployment(deployment.value);
+    if (
+      deployment.maxDayCount !== null &&
+      currentDateNum < deployment.maxDayCount
+    ) {
+      setCurrentDateNum?.(deployment.maxDayCount);
+    }
+  };
+
   if (!styleId) {
     return;
   }
 
   return (
-    <div
-      className={`ship-timeline-map-container ${browserType}`}
-      ref={mapContainerRef}
-    />
+    <>
+      <div
+        className={`ship-timeline-map-container ${browserType}`}
+        ref={mapContainerRef}
+      />
+      {deployments.length > 0 && (
+        <div
+          className="ship-timeline-legend"
+          role="region"
+          aria-label="Deployment legend"
+        >
+          <div className="ship-timeline-legend-title">Deployments</div>
+          <ul className="ship-timeline-legend-list">
+            {deployments.map((deployment) => {
+              const isSelected = selectedDeployment === deployment.value;
+              const isDimmed = selectedDeployment !== null && !isSelected;
+              return (
+                <li
+                  key={deployment.value}
+                  className="ship-timeline-legend-item"
+                >
+                  <button
+                    type="button"
+                    className={`ship-timeline-legend-button${
+                      isSelected ? " is-selected" : ""
+                    }${isDimmed ? " is-dimmed" : ""}`}
+                    style={{ color: deployment.color }}
+                    aria-pressed={isSelected}
+                    onClick={() => handleDeploymentClick(deployment)}
+                  >
+                    {deployment.label}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </>
   );
 };
 

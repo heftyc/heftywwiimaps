@@ -6,6 +6,7 @@ import ShipTimelineMapCanvas from "../components/ship-timeline-map/ShipTimelineM
 function ShipTimelineMap() {
   const [maxDateNum] = useState(305);
   const [currentDateNum, setCurrentDateNum] = useState(maxDateNum);
+  const [advancing, setAdvancing] = useState(false);
 
   useEffect(() => {
     const originalOverflow = document.body.style.overflow;
@@ -26,8 +27,14 @@ function ShipTimelineMap() {
         maxDateNum={maxDateNum}
         currentDateNum={currentDateNum}
         setCurrentDateNum={setCurrentDateNum}
+        advancing={advancing}
+        setAdvancing={setAdvancing}
       />
-      <ShipTimelineMapCanvas currentDateNum={currentDateNum} />
+      <ShipTimelineMapCanvas
+        currentDateNum={currentDateNum}
+        setCurrentDateNum={setCurrentDateNum}
+        onPauseTimeline={() => setAdvancing(false)}
+      />
     </div>
   );
 }

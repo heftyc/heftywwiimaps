@@ -16,8 +16,13 @@ const Timeline = ({
   currentDateNum,
   setCurrentDateNum,
   maxDateNum,
+  advancing: controlledAdvancing,
+  setAdvancing: setControlledAdvancing,
 }) => {
-  const [advancing, setAdvancing] = useState(false);
+  const [internalAdvancing, setInternalAdvancing] = useState(false);
+  const advancing =
+    controlledAdvancing !== undefined ? controlledAdvancing : internalAdvancing;
+  const setAdvancing = setControlledAdvancing ?? setInternalAdvancing;
   const [dateNum, setDateNum] = useState(maxDateNum);
 
   const initialCurrentDate = new Date(startDate);
@@ -25,7 +30,11 @@ const Timeline = ({
   const [currentDate, setCurrentDate] = useState(initialCurrentDate);
 
   useEffect(() => {
-    setDateNum(dateNum);
+    setDateNum(currentDateNum);
+    const newDate = new Date(startDate);
+    newDate.setDate(startDate.getDate() + currentDateNum);
+    setCurrentDate(newDate);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentDateNum]);
 
   const updateDateNum = (value) => {

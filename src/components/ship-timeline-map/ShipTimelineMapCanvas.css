@@ -45,6 +45,71 @@
   overflow-x: hidden;
 }
 
+.ship-timeline-legend {
+  position: absolute;
+  top: 80px;
+  left: 10px;
+  z-index: 1;
+  background-color: rgba(26, 32, 46, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  padding: 8px 10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  text-align: left;
+}
+
+.ship-timeline-legend-title {
+  font-family: var(--primary-font);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #ffffff;
+  margin-bottom: 6px;
+  text-align: left;
+}
+
+.ship-timeline-legend-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ship-timeline-legend-item {
+  margin: 0;
+}
+
+.ship-timeline-legend-button {
+  display: block;
+  width: 100%;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-family: var(--primary-font);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.ship-timeline-legend-button:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.ship-timeline-legend-button.is-selected {
+  background-color: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.ship-timeline-legend-button.is-dimmed {
+  opacity: 0.45;
+}
+
 @media (max-width: 700px) {
   .ship-timeline-map-container-anchor {
     position-anchor: --timeline-anchor;
