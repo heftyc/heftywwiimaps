@@ -50,6 +50,7 @@
   top: 80px;
   left: 10px;
   z-index: 1;
+  max-width: 260px;
   background-color: rgba(26, 32, 46, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 6px;
@@ -108,6 +109,16 @@
 
 .ship-timeline-legend-button.is-dimmed {
   opacity: 0.45;
+}
+
+.ship-timeline-legend-description {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  font-family: var(--primary-font);
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.88);
 }
 
 @media (max-width: 700px) {

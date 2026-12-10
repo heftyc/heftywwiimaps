@@ -14,6 +14,9 @@ const configuredSourceLayer =
 const geoJsonUrl =
   import.meta.env.VITE_SHIP_TIMELINE_GEOJSON_URL?.trim() ||
   "/data/ship-timeline.geojson";
+const deploymentsUrl =
+  import.meta.env.VITE_SHIP_TIMELINE_DEPLOYMENTS_URL?.trim() ||
+  "/data/deployments.json";
 
 const TIMELINE_SOURCE_ID = "ship-timeline-data";
 const TIMELINE_QUERY_LAYER_ID = "ship-timeline-data-query-layer";
@@ -23,7 +26,7 @@ const LINE_SOURCE_ID = "timeline-connection-line";
 const LINE_LAYER_ID = "timeline-connection-line-layer";
 
 const DEFAULT_DEPLOYMENT_COLOR = "#000000";
-const OTHER_DEPLOYMENT_OPACITY = 0.1;
+const OTHER_DEPLOYMENT_OPACITY = 0.15;
 
 // Maps numeric GeoJSON "Deployment" values to display colors.
 const DEPLOYMENT_COLOR_MAP = {
@@ -52,16 +55,53 @@ const parseDeploymentValue = (deployment) => {
   return Number.isFinite(numericDeployment) ? numericDeployment : null;
 };
 
-const getDeploymentColor = (deployment) => {
+const parseDeploymentMetadata = (data) => {
+  const metadataByValue = new Map();
+  if (!data || typeof data !== "object") {
+    return metadataByValue;
+  }
+
+  const entries = Array.isArray(data)
+    ? data.map((item) => [item?.id ?? item?.value ?? item?.deployment, item])
+    : Object.entries(data);
+
+  for (const [rawId, entry] of entries) {
+    const id = parseDeploymentValue(rawId);
+    if (id === null || !entry || typeof entry !== "object") {
+      continue;
+    }
+
+    const name =
+      typeof entry.name === "string" && entry.name.trim() !== ""
+        ? entry.name.trim()
+        : null;
+    const description =
+      typeof entry.description === "string" ? entry.description.trim() : "";
+    const color =
+      typeof entry.color === "string" && entry.color.trim() !== ""
+        ? entry.color.trim()
+        : null;
+
+    metadataByValue.set(id, { name, description, color });
+  }
+
+  return metadataByValue;
+};
+
+const getDeploymentColor = (deployment, deploymentMetadata = null) => {
   const numericDeployment = parseDeploymentValue(deployment);
   if (numericDeployment === null) {
     return DEFAULT_DEPLOYMENT_COLOR;
   }
 
-  return DEPLOYMENT_COLOR_MAP[numericDeployment] ?? DEFAULT_DEPLOYMENT_COLOR;
+  return (
+    deploymentMetadata?.get(numericDeployment)?.color ??
+    DEPLOYMENT_COLOR_MAP[numericDeployment] ??
+    DEFAULT_DEPLOYMENT_COLOR
+  );
 };
 
-const extractDeploymentsFromGeoJson = (geojson) => {
+const extractDeploymentsFromGeoJson = (geojson, deploymentMetadata = null) => {
   const deploymentsByValue = new Map();
 
   for (const feature of geojson.features) {
@@ -80,10 +120,12 @@ const extractDeploymentsFromGeoJson = (geojson) => {
 
     const existing = deploymentsByValue.get(deploymentValue);
     if (!existing) {
+      const metadata = deploymentMetadata?.get(deploymentValue);
       deploymentsByValue.set(deploymentValue, {
         value: deploymentValue,
-        label: `Deployment ${deploymentValue}`,
-        color: getDeploymentColor(deploymentValue),
+        label: metadata?.name || `Deployment ${deploymentValue}`,
+        description: metadata?.description || "",
+        color: getDeploymentColor(deploymentValue, deploymentMetadata),
         minDayCount: Number.isFinite(dayCount) ? dayCount : null,
         maxDayCount: Number.isFinite(dayCount) ? dayCount : null,
       });
@@ -102,14 +144,20 @@ const extractDeploymentsFromGeoJson = (geojson) => {
   );
 };
 
-const addDeploymentColorsToGeoJson = (geojson) => ({
+const addDeploymentColorsToGeoJson = (
+  geojson,
+  deploymentMetadata = null,
+) => ({
   ...geojson,
   features: geojson.features.map((feature) => ({
     ...feature,
     properties: {
       ...(feature.properties || {}),
       _deploymentValue: parseDeploymentValue(feature.properties?.Deployment),
-      _deploymentColor: getDeploymentColor(feature.properties?.Deployment),
+      _deploymentColor: getDeploymentColor(
+        feature.properties?.Deployment,
+        deploymentMetadata,
+      ),
     },
   })),
 });
@@ -136,7 +184,11 @@ const unwrapLineCoords = (coords) => {
 /**
  * Deduplicate Point features by numeric Sequence and return them sorted ascending.
  */
-const extractSortedPoints = (features, maxDayCount = Infinity) => {
+const extractSortedPoints = (
+  features,
+  maxDayCount = Infinity,
+  deploymentMetadata = null,
+) => {
   const pointsBySequence = new Map();
   for (const f of features) {
     if (
@@ -155,7 +207,10 @@ const extractSortedPoints = (features, maxDayCount = Infinity) => {
         pointsBySequence.set(sequence, {
           sequence,
           coordinates: f.geometry.coordinates,
-          color: getDeploymentColor(f.properties.Deployment),
+          color: getDeploymentColor(
+            f.properties.Deployment,
+            deploymentMetadata,
+          ),
           deployment: parseDeploymentValue(f.properties.Deployment),
         });
       }
@@ -215,8 +270,17 @@ const upsertConnectionLine = (map, points) => {
   }
 };
 
-const updateGeoJsonTimeline = (map, geojson, maxDayCount) => {
-  const points = extractSortedPoints(geojson.features, maxDayCount);
+const updateGeoJsonTimeline = (
+  map,
+  geojson,
+  maxDayCount,
+  deploymentMetadata = null,
+) => {
+  const points = extractSortedPoints(
+    geojson.features,
+    maxDayCount,
+    deploymentMetadata,
+  );
   upsertConnectionLine(map, points);
 
   if (map.getLayer(GEOJSON_POINTS_LAYER_ID)) {
@@ -225,8 +289,16 @@ const updateGeoJsonTimeline = (map, geojson, maxDayCount) => {
   }
 };
 
-const renderGeoJsonTimeline = (map, geojson, maxDayCount) => {
-  const coloredGeoJson = addDeploymentColorsToGeoJson(geojson);
+const renderGeoJsonTimeline = (
+  map,
+  geojson,
+  maxDayCount,
+  deploymentMetadata = null,
+) => {
+  const coloredGeoJson = addDeploymentColorsToGeoJson(
+    geojson,
+    deploymentMetadata,
+  );
   if (map.getSource(GEOJSON_SOURCE_ID)) {
     map.getSource(GEOJSON_SOURCE_ID).setData(coloredGeoJson);
   } else {
@@ -236,7 +308,11 @@ const renderGeoJsonTimeline = (map, geojson, maxDayCount) => {
     });
   }
 
-  const points = extractSortedPoints(geojson.features, maxDayCount);
+  const points = extractSortedPoints(
+    geojson.features,
+    maxDayCount,
+    deploymentMetadata,
+  );
   upsertConnectionLine(map, points);
 
   if (!map.getLayer(GEOJSON_POINTS_LAYER_ID)) {
@@ -257,7 +333,7 @@ const renderGeoJsonTimeline = (map, geojson, maxDayCount) => {
     });
   }
 
-  updateGeoJsonTimeline(map, geojson, maxDayCount);
+  updateGeoJsonTimeline(map, geojson, maxDayCount, deploymentMetadata);
 };
 
 const applyDeploymentOpacity = (map, selectedDeployment) => {
@@ -265,12 +341,7 @@ const applyDeploymentOpacity = (map, selectedDeployment) => {
 
   if (map.getLayer(GEOJSON_POINTS_LAYER_ID)) {
     const pointOpacity = isSelected
-      ? [
-          "case",
-          ["==", ["get", "_deploymentValue"], selectedDeployment],
-          1,
-          0,
-        ]
+      ? ["case", ["==", ["get", "_deploymentValue"], selectedDeployment], 1, 0]
       : 1;
     map.setPaintProperty(
       GEOJSON_POINTS_LAYER_ID,
@@ -312,6 +383,7 @@ const ShipTimelineMapCanvas = ({
   const popupRef = useRef(null);
   const popupRootRef = useRef(null);
   const geoJsonDataRef = useRef(null);
+  const deploymentMetadataRef = useRef(null);
   const currentDateNumRef = useRef(currentDateNum);
   const updateVectorLineRef = useRef(null);
   const [browserType, setBrowserType] = useState("");
@@ -463,7 +535,11 @@ const ShipTimelineMapCanvas = ({
       }
 
       // Deduplicate by Sequence (vector tiles can split or duplicate features across tile boundaries)
-      const points = extractSortedPoints(features, currentDateNumRef.current);
+      const points = extractSortedPoints(
+        features,
+        currentDateNumRef.current,
+        deploymentMetadataRef.current,
+      );
       upsertConnectionLine(map, points);
     };
     updateVectorLineRef.current = updateConnectionLine;
@@ -518,11 +594,32 @@ const ShipTimelineMapCanvas = ({
     // Prefer GeoJSON when available; fall back to existing vector-tile infrastructure
     map.on("load", async () => {
       try {
-        const response = await fetch(geoJsonUrl, {
-          signal: abortController.signal,
-        });
-        if (response.ok) {
-          const geojson = await response.json();
+        const [deploymentsResult, geoJsonResult] = await Promise.allSettled([
+          fetch(deploymentsUrl, { signal: abortController.signal }),
+          fetch(geoJsonUrl, { signal: abortController.signal }),
+        ]);
+
+        if (isCancelled) {
+          return;
+        }
+
+        if (
+          deploymentsResult.status === "fulfilled" &&
+          deploymentsResult.value.ok
+        ) {
+          try {
+            const rawDeployments = await deploymentsResult.value.json();
+            if (!isCancelled) {
+              deploymentMetadataRef.current =
+                parseDeploymentMetadata(rawDeployments);
+            }
+          } catch {
+            // Fall back to default deployment labels and colors if metadata JSON is invalid.
+          }
+        }
+
+        if (geoJsonResult.status === "fulfilled" && geoJsonResult.value.ok) {
+          const geojson = await geoJsonResult.value.json();
           if (
             !isCancelled &&
             geojson?.type === "FeatureCollection" &&
@@ -530,8 +627,18 @@ const ShipTimelineMapCanvas = ({
             geojson.features.length > 0
           ) {
             geoJsonDataRef.current = geojson;
-            setDeployments(extractDeploymentsFromGeoJson(geojson));
-            renderGeoJsonTimeline(map, geojson, currentDateNumRef.current);
+            setDeployments(
+              extractDeploymentsFromGeoJson(
+                geojson,
+                deploymentMetadataRef.current,
+              ),
+            );
+            renderGeoJsonTimeline(
+              map,
+              geojson,
+              currentDateNumRef.current,
+              deploymentMetadataRef.current,
+            );
             return;
           }
         }
@@ -557,6 +664,7 @@ const ShipTimelineMapCanvas = ({
       popupRootRef.current?.unmount();
       popupRootRef.current = null;
       geoJsonDataRef.current = null;
+      deploymentMetadataRef.current = null;
       updateVectorLineRef.current = null;
       map.remove();
     };
@@ -586,7 +694,12 @@ const ShipTimelineMapCanvas = ({
     }
 
     if (geoJsonDataRef.current) {
-      updateGeoJsonTimeline(map, geoJsonDataRef.current, currentDateNum);
+      updateGeoJsonTimeline(
+        map,
+        geoJsonDataRef.current,
+        currentDateNum,
+        deploymentMetadataRef.current,
+      );
     } else if (
       map.getSource(TIMELINE_SOURCE_ID) &&
       map.isSourceLoaded(TIMELINE_SOURCE_ID)
@@ -642,6 +755,11 @@ const ShipTimelineMapCanvas = ({
     return;
   }
 
+  const activeDeployment =
+    selectedDeployment !== null
+      ? deployments.find((d) => d.value === selectedDeployment)
+      : null;
+
   return (
     <>
       <div
@@ -670,6 +788,7 @@ const ShipTimelineMapCanvas = ({
                       isSelected ? " is-selected" : ""
                     }${isDimmed ? " is-dimmed" : ""}`}
                     style={{ color: deployment.color }}
+                    title={deployment.description || undefined}
                     aria-pressed={isSelected}
                     onClick={() => handleDeploymentClick(deployment)}
                   >
@@ -679,6 +798,11 @@ const ShipTimelineMapCanvas = ({
               );
             })}
           </ul>
+          {activeDeployment?.description && (
+            <div className="ship-timeline-legend-description">
+              {activeDeployment.description}
+            </div>
+          )}
         </div>
       )}
     </>

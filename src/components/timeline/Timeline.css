@@ -1,6 +1,6 @@
 .timeline {
   position: absolute;
-  background-color: var(--secondary-color);
+  background-color: rgba(26, 32, 46, 0.88);
   left: 50%;
   bottom: 2%;
   transform: translate(-50%, 0%);
@@ -9,15 +9,18 @@
   anchor-name: --timeline-anchor;
   z-index: -1;
 
-  border-style: solid;
-  border-width: 2px;
-  border-color: gray;
-  padding: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  padding: 8px 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  color: #ffffff;
+  font-family: var(--primary-font);
+  box-sizing: border-box;
 }
 
 .timeline * {
   font-family: var(--primary-font);
-  background-color: var(--highlight-color);
+  color: #ffffff;
   font-size: large;
 }
 
@@ -25,17 +28,35 @@
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  background-color: var(--highlight-color);
+  background-color: rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
   height: 8px;
   margin: 10px 0px 14px 0px;
+  cursor: pointer;
 }
 .timeline-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 20px;
-  height: 20px;
-  border-radius: 33%;
-  background-color: var(--primary-color);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background-color: #ffffff;
+  border: 2px solid rgba(26, 32, 46, 0.9);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.timeline-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+.timeline-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background-color: #ffffff;
+  border: 2px solid rgba(26, 32, 46, 0.9);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
 }
 
 .timeline-dates {
@@ -43,6 +64,7 @@
   justify-content: space-around;
   align-items: center;
   padding: 4px;
+  color: rgba(255, 255, 255, 0.92);
 }
 
 .timeline-text-divide {
@@ -79,25 +101,39 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  background-color: var(--secondary-color);
-  border-radius: 15%;
-  margin: 5px;
-
-  border: 0px;
+  background-color: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 4px 6px;
+  margin: 4px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .timeline-buttons > button:hover {
-  background-color: white;
+  background-color: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.timeline-buttons > button:active {
+  background-color: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.5);
 }
 
 .timeline-buttons img {
   margin: auto auto;
-  height: 30px;
+  height: 28px;
   width: auto;
-  background-color: inherit;
+  background-color: transparent;
+  filter: invert(1);
+  opacity: 0.9;
 
   max-width: 100%;
   max-height: 100%;
+}
+
+.timeline-buttons > button:hover img {
+  opacity: 1;
 }
 
 @media (max-width: 700px) {
