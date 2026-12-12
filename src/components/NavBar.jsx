@@ -11,18 +11,25 @@ function NavBar({ onButtonClicked, pageTitle = "Kamikaze Hits on Allied Ships" }
     );
   };
 
+  const isOpen = buttonText !== "About This Map";
+
   return (
-    <div className="navBar">
+    <header className="navBar">
       <div className="page-title">
         <a href="/" className="home-link">
-          <img className="site-logo" src={siteLogo} />
+          <img className="site-logo" src={siteLogo} alt="Hefty WWII Maps home" />
         </a>
-        {pageTitle}
+        <span className="page-title-text">{pageTitle}</span>
       </div>
-      <button className="about" onClick={handleButtonClicked}>
+      <button
+        type="button"
+        className={`about${isOpen ? " is-active" : ""}`}
+        aria-pressed={isOpen}
+        onClick={handleButtonClicked}
+      >
         {buttonText}
       </button>
-    </div>
+    </header>
   );
 }
 export default NavBar;

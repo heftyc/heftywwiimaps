@@ -144,10 +144,7 @@ const extractDeploymentsFromGeoJson = (geojson, deploymentMetadata = null) => {
   );
 };
 
-const addDeploymentColorsToGeoJson = (
-  geojson,
-  deploymentMetadata = null,
-) => ({
+const addDeploymentColorsToGeoJson = (geojson, deploymentMetadata = null) => ({
   ...geojson,
   features: geojson.features.map((feature) => ({
     ...feature,
@@ -404,10 +401,10 @@ const ShipTimelineMapCanvas = ({
       style: styleId,
       center: [-157.96, 21.36],
       zoom: 3,
-      //maxBounds: [
-      //  [70, -15],
-      //  [180, 60],
-      //],
+      maxBounds: [
+        [-180, -80],
+        [180, 80],
+      ],
     });
 
     mapRef.current.addControl(new mapboxgl.NavigationControl(), "bottom-left");
@@ -425,6 +422,7 @@ const ShipTimelineMapCanvas = ({
     setBrowserType(`ship-timeline-map-container-${detectBrowser()}`);
 
     const map = mapRef.current;
+
     popupRef.current = new mapboxgl.Popup({
       offset: 10,
       closeButton: false,
