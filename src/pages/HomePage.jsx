@@ -17,7 +17,7 @@ function HomePage() {
           </div>
         </div>
         <div className="maps-header">Maps:</div>
-        <a className="map-panel" href="/kamikazehits">
+        <a className="map-panel" href="/maps/kamikaze-hits">
           <img
             className="map-icon"
             src="https://upload.wikimedia.org/wikipedia/commons/b/b6/USS_Bunker_Hill_hit_by_two_Kamikazes.jpg"
