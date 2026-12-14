@@ -4,7 +4,7 @@ import Timeline from "../components/timeline/Timeline.jsx";
 import ShipTimelineMapCanvas from "../components/ship-timeline-map/ShipTimelineMapCanvas.jsx";
 
 function ShipTimelineMap() {
-  const [maxDateNum] = useState(305);
+  const [maxDateNum] = useState(600);
   const [currentDateNum, setCurrentDateNum] = useState(maxDateNum);
   const [advancing, setAdvancing] = useState(false);
 

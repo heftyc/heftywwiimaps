@@ -7,10 +7,6 @@ import "./ShipTimelineMapCanvas.css";
 mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_GL_ACCESS_TOKEN;
 
 const styleId = import.meta.env.VITE_MAPBOX_SHIP_TIMELINE_STYLE_ID;
-const rawDataSourceId = import.meta.env
-  .VITE_MAPBOX_SHIP_TIMELINE_DATA_SOURCE_ID;
-const configuredSourceLayer =
-  import.meta.env.VITE_MAPBOX_SHIP_TIMELINE_SOURCE_LAYER?.trim() || "";
 const geoJsonUrl =
   import.meta.env.VITE_SHIP_TIMELINE_GEOJSON_URL?.trim() ||
   "/data/ship-timeline.geojson";
@@ -18,8 +14,6 @@ const deploymentsUrl =
   import.meta.env.VITE_SHIP_TIMELINE_DEPLOYMENTS_URL?.trim() ||
   "/data/deployments.json";
 
-const TIMELINE_SOURCE_ID = "ship-timeline-data";
-const TIMELINE_QUERY_LAYER_ID = "ship-timeline-data-query-layer";
 const GEOJSON_SOURCE_ID = "ship-timeline-geojson";
 const GEOJSON_POINTS_LAYER_ID = "ship-timeline-points-layer";
 const LINE_SOURCE_ID = "timeline-connection-line";
@@ -382,7 +376,6 @@ const ShipTimelineMapCanvas = ({
   const geoJsonDataRef = useRef(null);
   const deploymentMetadataRef = useRef(null);
   const currentDateNumRef = useRef(currentDateNum);
-  const updateVectorLineRef = useRef(null);
   const [browserType, setBrowserType] = useState("");
   const [deployments, setDeployments] = useState([]);
   const [selectedDeployment, setSelectedDeployment] = useState(null);
@@ -476,120 +469,9 @@ const ShipTimelineMapCanvas = ({
     map.on("mouseenter", GEOJSON_POINTS_LAYER_ID, handlePointMouseEnter);
     map.on("mouseleave", GEOJSON_POINTS_LAYER_ID, handlePointMouseLeave);
 
-    const getResolvedSourceLayer = () => {
-      if (configuredSourceLayer) {
-        return configuredSourceLayer;
-      }
-      const source = map.getSource(TIMELINE_SOURCE_ID);
-      const vectorLayerIds = source?.vectorLayerIds;
-      if (Array.isArray(vectorLayerIds) && vectorLayerIds.length > 0) {
-        return vectorLayerIds[0];
-      }
-      return null;
-    };
-
-    const ensureQueryLayer = (sourceLayer) => {
-      // Mapbox only fetches vector tiles for a source when at least one visible layer references it
-      if (!sourceLayer || map.getLayer(TIMELINE_QUERY_LAYER_ID)) {
-        return;
-      }
-      map.addLayer({
-        id: TIMELINE_QUERY_LAYER_ID,
-        type: "circle",
-        source: TIMELINE_SOURCE_ID,
-        "source-layer": sourceLayer,
-        paint: {
-          "circle-radius": 0,
-          "circle-opacity": 0,
-        },
-      });
-    };
-
-    const updateConnectionLine = () => {
-      const sourceLayer = getResolvedSourceLayer();
-      if (!sourceLayer) {
-        return;
-      }
-
-      ensureQueryLayer(sourceLayer);
-
-      if (
-        !map.getSource(TIMELINE_SOURCE_ID) ||
-        !map.isSourceLoaded(TIMELINE_SOURCE_ID)
-      ) {
-        return;
-      }
-
-      // Query all features from the loaded tiles of the source
-      let features = [];
-      try {
-        features = map.querySourceFeatures(TIMELINE_SOURCE_ID, {
-          sourceLayer,
-          filter: ["has", "Sequence"],
-        });
-      } catch (e) {
-        console.error("Error querying source features:", e);
-        return;
-      }
-
-      // Deduplicate by Sequence (vector tiles can split or duplicate features across tile boundaries)
-      const points = extractSortedPoints(
-        features,
-        currentDateNumRef.current,
-        deploymentMetadataRef.current,
-      );
-      upsertConnectionLine(map, points);
-    };
-    updateVectorLineRef.current = updateConnectionLine;
-
-    const handleSourceData = (e) => {
-      if (e.sourceId !== TIMELINE_SOURCE_ID) {
-        return;
-      }
-
-      const sourceLayer = getResolvedSourceLayer();
-      if (sourceLayer) {
-        ensureQueryLayer(sourceLayer);
-      }
-
-      if (map.isSourceLoaded(TIMELINE_SOURCE_ID)) {
-        updateConnectionLine();
-      }
-    };
-
-    const startVectorTimeline = () => {
-      const dataSourceId = rawDataSourceId?.trim().replace(/^mapbox:\/\//, "");
-      if (!dataSourceId) {
-        console.warn("Missing VITE_MAPBOX_SHIP_TIMELINE_DATA_SOURCE_ID.");
-        return;
-      }
-
-      if (!dataSourceId.includes(".")) {
-        console.warn(
-          `VITE_MAPBOX_SHIP_TIMELINE_DATA_SOURCE_ID ("${dataSourceId}") is missing the Mapbox username prefix (expected "username.tileset_id").`,
-        );
-      }
-
-      if (!map.getSource(TIMELINE_SOURCE_ID)) {
-        map.addSource(TIMELINE_SOURCE_ID, {
-          type: "vector",
-          url: `mapbox://${dataSourceId}`,
-        });
-      }
-
-      const initialSourceLayer = getResolvedSourceLayer();
-      if (initialSourceLayer) {
-        ensureQueryLayer(initialSourceLayer);
-      }
-
-      map.on("sourcedata", handleSourceData);
-      updateConnectionLine();
-    };
-
     let isCancelled = false;
     const abortController = new AbortController();
 
-    // Prefer GeoJSON when available; fall back to existing vector-tile infrastructure
     map.on("load", async () => {
       try {
         const [deploymentsResult, geoJsonResult] = await Promise.allSettled([
@@ -637,17 +519,13 @@ const ShipTimelineMapCanvas = ({
               currentDateNumRef.current,
               deploymentMetadataRef.current,
             );
-            return;
           }
         }
       } catch (err) {
         if (err.name === "AbortError") {
           return;
         }
-      }
-
-      if (!isCancelled) {
-        startVectorTimeline();
+        console.error("Failed to load ship timeline GeoJSON:", err);
       }
     });
 
@@ -657,13 +535,11 @@ const ShipTimelineMapCanvas = ({
       map.off("click", GEOJSON_POINTS_LAYER_ID, handlePointClick);
       map.off("mouseenter", GEOJSON_POINTS_LAYER_ID, handlePointMouseEnter);
       map.off("mouseleave", GEOJSON_POINTS_LAYER_ID, handlePointMouseLeave);
-      map.off("sourcedata", handleSourceData);
       popupRef.current?.remove();
       popupRootRef.current?.unmount();
       popupRootRef.current = null;
       geoJsonDataRef.current = null;
       deploymentMetadataRef.current = null;
-      updateVectorLineRef.current = null;
       map.remove();
     };
   }, []);
@@ -687,23 +563,16 @@ const ShipTimelineMapCanvas = ({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) {
+    if (!map || !geoJsonDataRef.current) {
       return;
     }
 
-    if (geoJsonDataRef.current) {
-      updateGeoJsonTimeline(
-        map,
-        geoJsonDataRef.current,
-        currentDateNum,
-        deploymentMetadataRef.current,
-      );
-    } else if (
-      map.getSource(TIMELINE_SOURCE_ID) &&
-      map.isSourceLoaded(TIMELINE_SOURCE_ID)
-    ) {
-      updateVectorLineRef.current?.();
-    }
+    updateGeoJsonTimeline(
+      map,
+      geoJsonDataRef.current,
+      currentDateNum,
+      deploymentMetadataRef.current,
+    );
   }, [currentDateNum]);
 
   useEffect(() => {
