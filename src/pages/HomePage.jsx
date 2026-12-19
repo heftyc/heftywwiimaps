@@ -35,6 +35,24 @@ function HomePage() {
             </div>
           </div>
         </a>
+
+        <a className="map-panel" href="/maps/ship-timeline">
+          <img
+            className="map-icon"
+            src="https://upload.wikimedia.org/wikipedia/commons/8/87/USS_Enterprise_%28CV-6%29_in_Puget_Sound%2C_September_1945.jpg"
+          />
+          <div className="map-label">
+            <div className="map-title">USS Enterprise (CV-6) Timeline</div>
+            <div className="map-desc">
+              The USS Enterprise was the most decorated U.S. Navy ship of the
+              war, earning 20 battle stars. She participated in nearly every
+              major naval battle of the theater, from the attack on Pearl Harbor
+              through the invasion of Okinawa. This map displays the ship's
+              location from April 1942 until the Japanese surrender in September
+              1945 based on War Diary records kept by the ship's crew.
+            </div>
+          </div>
+        </a>
         <div className="more-maps">More maps coming soon.</div>
         <div className="spacer" />
       </div>
