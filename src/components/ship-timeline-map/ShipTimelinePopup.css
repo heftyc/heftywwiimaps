@@ -19,3 +19,27 @@
   font-weight: 500;
   color: var(--primary-color, #1a202e);
 }
+
+.ship-timeline-popup-time {
+  margin-top: 6px;
+}
+
+.ship-timeline-popup-time-value {
+  font-family: var(--primary-font);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--primary-color, #1a202e);
+}
+
+.ship-timeline-popup-description {
+  margin-top: 6px;
+}
+
+.ship-timeline-popup-description-value {
+  font-family: var(--primary-font);
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--primary-color, #1a202e);
+  max-width: 300px;
+  white-space: pre-wrap;
+}

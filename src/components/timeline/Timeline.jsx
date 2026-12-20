@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import moment from "moment";
 import rewindImage from "../../assets/images/icons/rewind.svg";
 import fastForwardImage from "../../assets/images/icons/fast-forward.svg";

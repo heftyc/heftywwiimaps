@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import Map from "../components/kamikaze-map/Map.jsx";
 import NavBar from "../components/NavBar";
 import AboutPanel from "../components/kamikaze-map/AboutPanel.jsx";

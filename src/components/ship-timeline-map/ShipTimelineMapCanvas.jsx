@@ -16,11 +16,13 @@ const deploymentsUrl =
 
 const GEOJSON_SOURCE_ID = "ship-timeline-geojson";
 const GEOJSON_POINTS_LAYER_ID = "ship-timeline-points-layer";
+const GEOJSON_ICONS_LAYER_ID = "ship-timeline-icons-layer";
 const LINE_SOURCE_ID = "timeline-connection-line";
 const LINE_LAYER_ID = "timeline-connection-line-layer";
 
 const DEFAULT_DEPLOYMENT_COLOR = "#000000";
 const OTHER_DEPLOYMENT_OPACITY = 0.15;
+const DEFAULT_ICON_SIZE = 1;
 
 // Pacific region: longitude 100 -> 260 (i.e. 100°E eastward across the
 // antimeridian to 100°W), latitude -50 -> 80
@@ -65,6 +67,104 @@ const DEPLOYMENT_COLOR_MAP = {
   8: "#bfef45",
   9: "#fabed4",
   10: "#469990",
+};
+
+// Maps numeric GeoJSON "icon" values to filenames in /src/assets/images/icons/.
+const POINT_ICON_MAP = {
+  // Example: 1: "anchor.svg",
+};
+
+const iconModules = import.meta.glob("../../assets/images/icons/*", {
+  eager: true,
+  import: "default",
+});
+
+const ICON_URL_BY_FILENAME = Object.fromEntries(
+  Object.entries(iconModules).map(([path, url]) => [
+    path.split("/").pop(),
+    url,
+  ]),
+);
+
+const parseIconValue = (rawIcon) => {
+  if (
+    rawIcon === undefined ||
+    rawIcon === null ||
+    (typeof rawIcon === "string" && rawIcon.trim() === "")
+  ) {
+    return null;
+  }
+
+  const numericIcon = Number(rawIcon);
+  return Number.isFinite(numericIcon) ? numericIcon : null;
+};
+
+const getIconInfo = (rawIcon) => {
+  const numericIcon = parseIconValue(rawIcon);
+  if (numericIcon === null) {
+    return null;
+  }
+
+  const filename = POINT_ICON_MAP[numericIcon];
+  const url = filename ? ICON_URL_BY_FILENAME[filename] : undefined;
+  if (!url) {
+    return null;
+  }
+
+  return {
+    imageId: `ship-timeline-icon-${numericIcon}`,
+    url,
+  };
+};
+
+const loadIconImage = (map, imageId, url) =>
+  new Promise((resolve) => {
+    if (map.hasImage(imageId)) {
+      resolve(true);
+      return;
+    }
+
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        if (!map.hasImage(imageId)) {
+          map.addImage(imageId, img);
+        }
+        resolve(true);
+      } catch (err) {
+        console.warn(`Failed to register map icon "${imageId}":`, err);
+        resolve(false);
+      }
+    };
+    img.onerror = () => {
+      console.warn(`Failed to load map icon from "${url}".`);
+      resolve(false);
+    };
+    img.src = url;
+  });
+
+const loadMapIcons = async (map, features) => {
+  const iconsToLoad = new Map();
+
+  for (const feature of features) {
+    const iconInfo = getIconInfo(feature.properties?.icon);
+    if (iconInfo && !iconsToLoad.has(iconInfo.imageId)) {
+      iconsToLoad.set(iconInfo.imageId, iconInfo.url);
+    }
+  }
+
+  const loadedIconIds = new Set();
+  await Promise.all(
+    Array.from(iconsToLoad.entries()).map(async ([imageId, url]) => {
+      const loaded = await loadIconImage(map, imageId, url);
+      if (loaded) {
+        loadedIconIds.add(imageId);
+      }
+    }),
+  );
+
+  return loadedIconIds;
 };
 
 const parseDeploymentValue = (deployment) => {
@@ -197,12 +297,59 @@ const parseTimeDifference = (rawTimeDifference) => {
   return Number.isFinite(numericDiff) ? numericDiff : null;
 };
 
+const formatTimeValue = (rawTime) => {
+  if (
+    rawTime === undefined ||
+    rawTime === null ||
+    (typeof rawTime === "string" && rawTime.trim() === "")
+  ) {
+    return "";
+  }
+
+  const numericTime = Number(rawTime);
+  if (!Number.isFinite(numericTime)) {
+    return String(rawTime).trim();
+  }
+
+  const hours = Math.floor(numericTime / 100);
+  const minutes = Math.round(numericTime % 100);
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+};
+
+const formatTimeZone = (rawTimeDifference) => {
+  const parsedDiff = parseTimeDifference(rawTimeDifference);
+  if (parsedDiff === null) {
+    return "";
+  }
+
+  // US Navy Zone Description: GCT = local time + Time Difference, so local = GCT - Time Difference.
+  const offset = -parsedDiff;
+  if (offset === 0) {
+    return "GCT";
+  }
+
+  const sign = offset > 0 ? "+" : "-";
+  const absOffset = Math.abs(offset);
+  const hours = Math.floor(absOffset);
+  const minutes = Math.round((absOffset - hours) * 60);
+
+  if (minutes === 0) {
+    return `GCT${sign}${hours}`;
+  }
+
+  return `GCT${sign}${hours}:${String(minutes).padStart(2, "0")}`;
+};
+
 /**
  * Enrich GeoJSON features with deployment metadata and a GCT-ordered `_sortTime`.
  * All points belonging to Day Count D are mapped into [D - 1, D] in GCT chronological order
  * (using US Navy Zone Description: GCT = local time + Time Difference).
  */
-const enrichGeoJsonFeatures = (geojson, deploymentMetadata = null) => {
+const enrichGeoJsonFeatures = (
+  geojson,
+  deploymentMetadata = null,
+  loadedIconIds = null,
+) => {
   const count = geojson.features.length;
   const sortTimes = new Array(count).fill(0);
 
@@ -274,18 +421,29 @@ const enrichGeoJsonFeatures = (geojson, deploymentMetadata = null) => {
 
   const enrichedGeoJson = {
     ...geojson,
-    features: geojson.features.map((feature, idx) => ({
-      ...feature,
-      properties: {
-        ...(feature.properties || {}),
-        _deploymentValue: parseDeploymentValue(feature.properties?.Deployment),
-        _deploymentColor: getDeploymentColor(
-          feature.properties?.Deployment,
-          deploymentMetadata,
-        ),
-        _sortTime: sortTimes[idx],
-      },
-    })),
+    features: geojson.features.map((feature, idx) => {
+      const iconInfo = getIconInfo(feature.properties?.icon);
+      const iconImage =
+        iconInfo && loadedIconIds?.has(iconInfo.imageId)
+          ? iconInfo.imageId
+          : "";
+
+      return {
+        ...feature,
+        properties: {
+          ...(feature.properties || {}),
+          _deploymentValue: parseDeploymentValue(
+            feature.properties?.Deployment,
+          ),
+          _deploymentColor: getDeploymentColor(
+            feature.properties?.Deployment,
+            deploymentMetadata,
+          ),
+          _iconImage: iconImage,
+          _sortTime: sortTimes[idx],
+        },
+      };
+    }),
   };
 
   return { enrichedGeoJson, sortTimesByDay };
@@ -294,6 +452,13 @@ const enrichGeoJsonFeatures = (geojson, deploymentMetadata = null) => {
 /**
  * Prevent line segments from wrapping around the globe when crossing the antimeridian.
  */
+const unwrapLngNear = (lng, refLng) => {
+  let adjLng = lng;
+  while (adjLng - refLng > 180) adjLng -= 360;
+  while (adjLng - refLng < -180) adjLng += 360;
+  return adjLng;
+};
+
 const unwrapLineCoords = (coords) => {
   const unwrapped = [];
   for (const [lng, lat] of coords) {
@@ -302,10 +467,7 @@ const unwrapLineCoords = (coords) => {
       continue;
     }
     const prevLng = unwrapped[unwrapped.length - 1][0];
-    let adjLng = lng;
-    while (adjLng - prevLng > 180) adjLng -= 360;
-    while (adjLng - prevLng < -180) adjLng += 360;
-    unwrapped.push([adjLng, lat]);
+    unwrapped.push([unwrapLngNear(lng, prevLng), lat]);
   }
   return unwrapped;
 };
@@ -325,9 +487,15 @@ const extractSortedPoints = (
       f.properties &&
       f.properties.Sequence !== undefined
     ) {
+      const rawSortTime =
+        f.properties._sortTime !== undefined
+          ? Number(f.properties._sortTime)
+          : Number(f.properties["Day Count"]);
+      const sortTime = Number.isFinite(rawSortTime) ? rawSortTime : 0;
+
       if (maxDayCount !== Infinity && f.properties._sortTime !== undefined) {
-        const sortTime = Number(f.properties._sortTime);
-        if (!Number.isNaN(sortTime) && sortTime > maxDayCount) {
+        const parsedSortTime = Number(f.properties._sortTime);
+        if (!Number.isNaN(parsedSortTime) && parsedSortTime > maxDayCount) {
           continue;
         }
       } else if (
@@ -339,10 +507,18 @@ const extractSortedPoints = (
           continue;
         }
       }
+      const rawDayCount = f.properties["Day Count"];
+      const dayCount =
+        rawDayCount !== undefined && rawDayCount !== null && rawDayCount !== ""
+          ? Number(rawDayCount)
+          : NaN;
+
       const sequence = Number(f.properties.Sequence);
       if (!Number.isNaN(sequence) && !pointsBySequence.has(sequence)) {
         pointsBySequence.set(sequence, {
           sequence,
+          sortTime,
+          dayCount: Number.isFinite(dayCount) ? dayCount : null,
           coordinates: f.geometry.coordinates,
           color: getDeploymentColor(
             f.properties.Deployment,
@@ -359,24 +535,99 @@ const extractSortedPoints = (
   return points;
 };
 
-const upsertConnectionLine = (map, points) => {
-  const lineFeatures = [];
-  if (points.length >= 2) {
-    const unwrappedCoords = unwrapLineCoords(points.map((p) => p.coordinates));
-    for (let i = 0; i < points.length - 1; i += 1) {
-      lineFeatures.push({
-        type: "Feature",
-        geometry: {
-          type: "LineString",
-          coordinates: [unwrappedCoords[i], unwrappedCoords[i + 1]],
-        },
-        properties: {
-          // Use the color of the point with the higher Sequence value (points are sorted ascending).
-          color: points[i + 1].color,
-          deployment: points[i + 1].deployment,
-        },
-      });
+const getVisiblePointsWithPartialSegment = (
+  allPoints,
+  cutoff,
+  windowStart = null,
+  windowEnd = null,
+) => {
+  const visiblePoints = [];
+  let nextPoint = null;
+
+  for (let i = 0; i < allPoints.length; i += 1) {
+    const point = allPoints[i];
+    if (point.sortTime <= cutoff) {
+      visiblePoints.push(point);
+    } else if (nextPoint === null) {
+      nextPoint = point;
     }
+  }
+
+  let partialSegment = null;
+  if (
+    windowStart !== null &&
+    windowEnd !== null &&
+    visiblePoints.length > 0 &&
+    nextPoint !== null
+  ) {
+    const lastVisible = visiblePoints[visiblePoints.length - 1];
+    const isConsecutiveDay =
+      lastVisible.dayCount !== null &&
+      nextPoint.dayCount !== null &&
+      nextPoint.dayCount === lastVisible.dayCount + 1;
+    const isWithinCurrentOrNextDay =
+      nextPoint.sortTime <= windowEnd ||
+      (isConsecutiveDay && nextPoint.dayCount === windowEnd + 1);
+
+    if (isWithinCurrentOrNextDay) {
+      const segStart = isConsecutiveDay
+        ? lastVisible.sortTime
+        : Math.max(lastVisible.sortTime, windowStart);
+      const segEnd = nextPoint.sortTime;
+      const segDuration = segEnd - segStart;
+
+      if (segDuration > 0 && cutoff > segStart && cutoff < segEnd) {
+        partialSegment = {
+          target: nextPoint,
+          progress: (cutoff - segStart) / segDuration,
+        };
+      }
+    }
+  }
+
+  return { visiblePoints, partialSegment };
+};
+
+const upsertConnectionLine = (map, points, partialSegment = null) => {
+  const lineFeatures = [];
+  const unwrappedCoords =
+    points.length > 0 ? unwrapLineCoords(points.map((p) => p.coordinates)) : [];
+
+  for (let i = 0; i < points.length - 1; i += 1) {
+    lineFeatures.push({
+      type: "Feature",
+      geometry: {
+        type: "LineString",
+        coordinates: [unwrappedCoords[i], unwrappedCoords[i + 1]],
+      },
+      properties: {
+        // Use the color of the point with the higher Sequence value (points are sorted ascending).
+        color: points[i + 1].color,
+        deployment: points[i + 1].deployment,
+      },
+    });
+  }
+
+  if (partialSegment && unwrappedCoords.length > 0) {
+    const startCoord = unwrappedCoords[unwrappedCoords.length - 1];
+    const [targetLng, targetLat] = partialSegment.target.coordinates;
+    const unwrappedTargetLng = unwrapLngNear(targetLng, startCoord[0]);
+    const t = partialSegment.progress;
+    const interpCoord = [
+      startCoord[0] + (unwrappedTargetLng - startCoord[0]) * t,
+      startCoord[1] + (targetLat - startCoord[1]) * t,
+    ];
+    lineFeatures.push({
+      type: "Feature",
+      geometry: {
+        type: "LineString",
+        coordinates: [startCoord, interpCoord],
+      },
+      properties: {
+        color: partialSegment.target.color,
+        deployment: partialSegment.target.deployment,
+      },
+    });
   }
 
   const lineGeoJSON = {
@@ -409,28 +660,47 @@ const upsertConnectionLine = (map, points) => {
 
 const updateGeoJsonTimeline = (
   map,
-  geojson,
+  allPoints,
   maxDayCount,
-  deploymentMetadata = null,
+  options = {},
 ) => {
-  const points = extractSortedPoints(
-    geojson.features,
+  const {
+    windowStart = null,
+    windowEnd = null,
+    updatePointsFilter = true,
+  } = options;
+  const { visiblePoints, partialSegment } = getVisiblePointsWithPartialSegment(
+    allPoints,
     maxDayCount,
-    deploymentMetadata,
+    windowStart,
+    windowEnd,
   );
-  upsertConnectionLine(map, points);
+  upsertConnectionLine(map, visiblePoints, partialSegment);
 
-  if (map.getLayer(GEOJSON_POINTS_LAYER_ID)) {
+  if (updatePointsFilter) {
     const dateFilter = ["<=", ["to-number", ["get", "_sortTime"]], maxDayCount];
-    map.setFilter(GEOJSON_POINTS_LAYER_ID, dateFilter);
+    if (map.getLayer(GEOJSON_POINTS_LAYER_ID)) {
+      map.setFilter(GEOJSON_POINTS_LAYER_ID, [
+        "all",
+        dateFilter,
+        ["==", ["coalesce", ["get", "_iconImage"], ""], ""],
+      ]);
+    }
+    if (map.getLayer(GEOJSON_ICONS_LAYER_ID)) {
+      map.setFilter(GEOJSON_ICONS_LAYER_ID, [
+        "all",
+        dateFilter,
+        ["!=", ["coalesce", ["get", "_iconImage"], ""], ""],
+      ]);
+    }
   }
 };
 
 const renderGeoJsonTimeline = (
   map,
   enrichedGeoJson,
+  allPoints,
   maxDayCount,
-  deploymentMetadata = null,
 ) => {
   if (map.getSource(GEOJSON_SOURCE_ID)) {
     map.getSource(GEOJSON_SOURCE_ID).setData(enrichedGeoJson);
@@ -441,12 +711,11 @@ const renderGeoJsonTimeline = (
     });
   }
 
-  const points = extractSortedPoints(
-    enrichedGeoJson.features,
+  const { visiblePoints } = getVisiblePointsWithPartialSegment(
+    allPoints,
     maxDayCount,
-    deploymentMetadata,
   );
-  upsertConnectionLine(map, points);
+  upsertConnectionLine(map, visiblePoints);
 
   if (!map.getLayer(GEOJSON_POINTS_LAYER_ID)) {
     map.addLayer({
@@ -466,7 +735,21 @@ const renderGeoJsonTimeline = (
     });
   }
 
-  updateGeoJsonTimeline(map, enrichedGeoJson, maxDayCount, deploymentMetadata);
+  if (!map.getLayer(GEOJSON_ICONS_LAYER_ID)) {
+    map.addLayer({
+      id: GEOJSON_ICONS_LAYER_ID,
+      type: "symbol",
+      source: GEOJSON_SOURCE_ID,
+      layout: {
+        "icon-image": ["get", "_iconImage"],
+        "icon-size": DEFAULT_ICON_SIZE,
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
+      },
+    });
+  }
+
+  updateGeoJsonTimeline(map, allPoints, maxDayCount);
 };
 
 const applyDeploymentOpacity = (map, selectedDeployment) => {
@@ -486,6 +769,13 @@ const applyDeploymentOpacity = (map, selectedDeployment) => {
       "circle-stroke-opacity",
       pointOpacity,
     );
+  }
+
+  if (map.getLayer(GEOJSON_ICONS_LAYER_ID)) {
+    const iconOpacity = isSelected
+      ? ["case", ["==", ["get", "_deploymentValue"], selectedDeployment], 1, 0]
+      : 1;
+    map.setPaintProperty(GEOJSON_ICONS_LAYER_ID, "icon-opacity", iconOpacity);
   }
 
   if (map.getLayer(LINE_LAYER_ID)) {
@@ -518,6 +808,7 @@ const ShipTimelineMapCanvas = ({
   const popupRef = useRef(null);
   const popupRootRef = useRef(null);
   const geoJsonDataRef = useRef(null);
+  const allSortedPointsRef = useRef([]);
   const sortTimesByDayRef = useRef(new Map());
   const deploymentMetadataRef = useRef(null);
   const currentDateNumRef = useRef(currentDateNum);
@@ -580,6 +871,15 @@ const ShipTimelineMapCanvas = ({
       }
 
       const date = feature.properties?.Date ?? "";
+      const time = formatTimeValue(feature.properties?.Time);
+      const timeZone = formatTimeZone(
+        feature.properties?.["Time Difference"] ??
+          feature.properties?.["time difference"],
+      );
+      const description =
+        typeof feature.properties?.Description === "string"
+          ? feature.properties.Description.trim()
+          : "";
       const coordinates = feature.geometry.coordinates.slice();
 
       // Ensure popup appears over the clicked copy of the point when wrapped across the antimeridian.
@@ -592,7 +892,14 @@ const ShipTimelineMapCanvas = ({
       }
       const popupNode = document.createElement("div");
       popupRootRef.current = createRoot(popupNode);
-      popupRootRef.current.render(<ShipTimelinePopup date={date} />);
+      popupRootRef.current.render(
+        <ShipTimelinePopup
+          date={date}
+          time={time}
+          timeZone={timeZone}
+          description={description}
+        />,
+      );
 
       popupRef.current
         .setLngLat(coordinates)
@@ -613,6 +920,9 @@ const ShipTimelineMapCanvas = ({
     map.on("click", GEOJSON_POINTS_LAYER_ID, handlePointClick);
     map.on("mouseenter", GEOJSON_POINTS_LAYER_ID, handlePointMouseEnter);
     map.on("mouseleave", GEOJSON_POINTS_LAYER_ID, handlePointMouseLeave);
+    map.on("click", GEOJSON_ICONS_LAYER_ID, handlePointClick);
+    map.on("mouseenter", GEOJSON_ICONS_LAYER_ID, handlePointMouseEnter);
+    map.on("mouseleave", GEOJSON_ICONS_LAYER_ID, handlePointMouseLeave);
     map.on("moveend", handleMoveEnd);
 
     let isCancelled = false;
@@ -652,11 +962,22 @@ const ShipTimelineMapCanvas = ({
             Array.isArray(geojson.features) &&
             geojson.features.length > 0
           ) {
+            const loadedIconIds = await loadMapIcons(map, geojson.features);
+            if (isCancelled) {
+              return;
+            }
             const { enrichedGeoJson, sortTimesByDay } = enrichGeoJsonFeatures(
               geojson,
               deploymentMetadataRef.current,
+              loadedIconIds,
+            );
+            const allSortedPoints = extractSortedPoints(
+              enrichedGeoJson.features,
+              Infinity,
+              deploymentMetadataRef.current,
             );
             geoJsonDataRef.current = enrichedGeoJson;
+            allSortedPointsRef.current = allSortedPoints;
             sortTimesByDayRef.current = sortTimesByDay;
             setDeployments(
               extractDeploymentsFromGeoJson(
@@ -667,8 +988,8 @@ const ShipTimelineMapCanvas = ({
             renderGeoJsonTimeline(
               map,
               enrichedGeoJson,
+              allSortedPoints,
               currentDateNumRef.current,
-              deploymentMetadataRef.current,
             );
           }
         }
@@ -686,6 +1007,9 @@ const ShipTimelineMapCanvas = ({
       map.off("click", GEOJSON_POINTS_LAYER_ID, handlePointClick);
       map.off("mouseenter", GEOJSON_POINTS_LAYER_ID, handlePointMouseEnter);
       map.off("mouseleave", GEOJSON_POINTS_LAYER_ID, handlePointMouseLeave);
+      map.off("click", GEOJSON_ICONS_LAYER_ID, handlePointClick);
+      map.off("mouseenter", GEOJSON_ICONS_LAYER_ID, handlePointMouseEnter);
+      map.off("mouseleave", GEOJSON_ICONS_LAYER_ID, handlePointMouseLeave);
       map.off("moveend", handleMoveEnd);
       popupRef.current?.remove();
       popupRootRef.current?.unmount();
@@ -695,6 +1019,7 @@ const ShipTimelineMapCanvas = ({
         animationFrameRef.current = null;
       }
       geoJsonDataRef.current = null;
+      allSortedPointsRef.current = [];
       sortTimesByDayRef.current = new Map();
       deploymentMetadataRef.current = null;
       map.remove();
@@ -743,9 +1068,8 @@ const ShipTimelineMapCanvas = ({
     if (!shouldAnimateDay) {
       updateGeoJsonTimeline(
         map,
-        geoJsonDataRef.current,
+        allSortedPointsRef.current,
         currentDateNum,
-        deploymentMetadataRef.current,
       );
       return;
     }
@@ -766,15 +1090,21 @@ const ShipTimelineMapCanvas = ({
         }
       }
 
-      if (visibleCount !== lastVisibleCount || progress >= 1) {
+      const pointsChanged = visibleCount !== lastVisibleCount || progress >= 1;
+      if (pointsChanged) {
         lastVisibleCount = visibleCount;
-        updateGeoJsonTimeline(
-          map,
-          geoJsonDataRef.current,
-          progress >= 1 ? currentDateNum : cutoff,
-          deploymentMetadataRef.current,
-        );
       }
+
+      updateGeoJsonTimeline(
+        map,
+        allSortedPointsRef.current,
+        progress >= 1 ? currentDateNum : cutoff,
+        {
+          windowStart: prevDateNum,
+          windowEnd: currentDateNum,
+          updatePointsFilter: pointsChanged,
+        },
+      );
 
       if (progress < 1) {
         animationFrameRef.current = requestAnimationFrame(step);
