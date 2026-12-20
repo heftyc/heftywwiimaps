@@ -3,6 +3,8 @@ import NavBar from "../components/NavBar";
 import Timeline from "../components/timeline/Timeline.jsx";
 import ShipTimelineMapCanvas from "../components/ship-timeline-map/ShipTimelineMapCanvas.jsx";
 
+const TIMELINE_INTERVAL_MS = 200;
+
 function ShipTimelineMap() {
   const [maxDateNum] = useState(1251);
   const [currentDateNum, setCurrentDateNum] = useState(maxDateNum);
@@ -29,10 +31,13 @@ function ShipTimelineMap() {
         setCurrentDateNum={setCurrentDateNum}
         advancing={advancing}
         setAdvancing={setAdvancing}
+        intervalMs={TIMELINE_INTERVAL_MS}
       />
       <ShipTimelineMapCanvas
         currentDateNum={currentDateNum}
         setCurrentDateNum={setCurrentDateNum}
+        advancing={advancing}
+        intervalMs={TIMELINE_INTERVAL_MS}
         onPauseTimeline={() => setAdvancing(false)}
       />
     </div>

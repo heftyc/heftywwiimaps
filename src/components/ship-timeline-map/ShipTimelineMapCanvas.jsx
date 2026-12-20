@@ -22,6 +22,37 @@ const LINE_LAYER_ID = "timeline-connection-line-layer";
 const DEFAULT_DEPLOYMENT_COLOR = "#000000";
 const OTHER_DEPLOYMENT_OPACITY = 0.15;
 
+// Pacific region: longitude 100 -> 260 (i.e. 100°E eastward across the
+// antimeridian to 100°W), latitude -50 -> 80
+const LAT_MIN = -50;
+const LAT_MAX = 80;
+const LNG_MIN = 100; // 100°E
+const LNG_MAX = 260; // 100°W, expressed as 260 so the range is continuous
+
+const clampToPacific = (map) => {
+  const c = map.getCenter();
+
+  const lat = Math.min(Math.max(c.lat, LAT_MIN), LAT_MAX);
+
+  // Normalize longitude to [0, 360)
+  const normalizedLng = ((c.lng % 360) + 360) % 360;
+  let lng = normalizedLng;
+
+  if (lng < LNG_MIN) {
+    // Between 0 and 100: closest allowed edge is LNG_MIN
+    lng = LNG_MIN;
+  } else if (lng > LNG_MAX) {
+    // Between 260 and 360: pick the nearer edge, wrapping across 0°
+    const distToMax = lng - LNG_MAX;
+    const distToMin = LNG_MIN + 360 - lng;
+    lng = distToMax <= distToMin ? LNG_MAX : LNG_MIN;
+  }
+
+  if (lat !== c.lat || lng !== normalizedLng) {
+    map.jumpTo({ center: [lng, lat] });
+  }
+};
+
 // Maps numeric GeoJSON "Deployment" values to display colors.
 const DEPLOYMENT_COLOR_MAP = {
   1: "#e6194b",
@@ -138,20 +169,127 @@ const extractDeploymentsFromGeoJson = (geojson, deploymentMetadata = null) => {
   );
 };
 
-const addDeploymentColorsToGeoJson = (geojson, deploymentMetadata = null) => ({
-  ...geojson,
-  features: geojson.features.map((feature) => ({
-    ...feature,
-    properties: {
-      ...(feature.properties || {}),
-      _deploymentValue: parseDeploymentValue(feature.properties?.Deployment),
-      _deploymentColor: getDeploymentColor(
-        feature.properties?.Deployment,
-        deploymentMetadata,
-      ),
-    },
-  })),
-});
+const parseTimeToHours = (rawTime) => {
+  if (rawTime === undefined || rawTime === null || rawTime === "") {
+    return 0;
+  }
+
+  const numericTime = Number(rawTime);
+  if (!Number.isFinite(numericTime)) {
+    return 0;
+  }
+
+  const hours = Math.floor(numericTime / 100);
+  const minutes = numericTime % 100;
+  return hours + minutes / 60;
+};
+
+const parseTimeDifference = (rawTimeDifference) => {
+  if (
+    rawTimeDifference === undefined ||
+    rawTimeDifference === null ||
+    (typeof rawTimeDifference === "string" && rawTimeDifference.trim() === "")
+  ) {
+    return null;
+  }
+
+  const numericDiff = Number(rawTimeDifference);
+  return Number.isFinite(numericDiff) ? numericDiff : null;
+};
+
+/**
+ * Enrich GeoJSON features with deployment metadata and a GCT-ordered `_sortTime`.
+ * All points belonging to Day Count D are mapped into [D - 1, D] in GCT chronological order
+ * (using US Navy Zone Description: GCT = local time + Time Difference).
+ */
+const enrichGeoJsonFeatures = (geojson, deploymentMetadata = null) => {
+  const count = geojson.features.length;
+  const sortTimes = new Array(count).fill(0);
+
+  // Sort indices by Sequence so missing Time Difference values carry forward the last valid offset.
+  const orderedIndices = geojson.features.map((_, i) => i);
+  orderedIndices.sort((a, b) => {
+    const seqA = Number(geojson.features[a].properties?.Sequence);
+    const seqB = Number(geojson.features[b].properties?.Sequence);
+    if (Number.isFinite(seqA) && Number.isFinite(seqB)) {
+      return seqA - seqB;
+    }
+    return a - b;
+  });
+
+  const featuresByDay = new Map();
+  let lastValidTimeDiff = 0;
+
+  for (const idx of orderedIndices) {
+    const props = geojson.features[idx].properties || {};
+    const parsedDiff = parseTimeDifference(props["Time Difference"]);
+    if (parsedDiff !== null) {
+      lastValidTimeDiff = parsedDiff;
+    }
+
+    const rawDayCount = props["Day Count"];
+    const dayCount =
+      rawDayCount !== undefined && rawDayCount !== null && rawDayCount !== ""
+        ? Number(rawDayCount)
+        : NaN;
+    if (!Number.isFinite(dayCount)) {
+      sortTimes[idx] = 0;
+      continue;
+    }
+
+    const localHours = parseTimeToHours(props.Time);
+    const rawGctOffset = localHours + lastValidTimeDiff;
+
+    if (!featuresByDay.has(dayCount)) {
+      featuresByDay.set(dayCount, []);
+    }
+    featuresByDay.get(dayCount).push({ idx, localHours, rawGctOffset });
+  }
+
+  const sortTimesByDay = new Map();
+
+  for (const [dayCount, entries] of featuresByDay.entries()) {
+    const first = entries[0];
+    const minRawGct = Math.min(...entries.map((e) => e.rawGctOffset));
+    const base = Math.min(minRawGct, first.rawGctOffset - first.localHours);
+    const maxRelHour = Math.max(
+      ...entries.map((e) => e.rawGctOffset - base),
+    );
+    const span = Math.max(24, maxRelHour);
+
+    const daySortTimes = [];
+    for (const entry of entries) {
+      const progress = Math.min(
+        Math.max((entry.rawGctOffset - base) / span, 0),
+        1,
+      );
+      const sortTime = dayCount - 1 + progress;
+      sortTimes[entry.idx] = sortTime;
+      daySortTimes.push(sortTime);
+    }
+
+    daySortTimes.sort((a, b) => a - b);
+    sortTimesByDay.set(dayCount, daySortTimes);
+  }
+
+  const enrichedGeoJson = {
+    ...geojson,
+    features: geojson.features.map((feature, idx) => ({
+      ...feature,
+      properties: {
+        ...(feature.properties || {}),
+        _deploymentValue: parseDeploymentValue(feature.properties?.Deployment),
+        _deploymentColor: getDeploymentColor(
+          feature.properties?.Deployment,
+          deploymentMetadata,
+        ),
+        _sortTime: sortTimes[idx],
+      },
+    })),
+  };
+
+  return { enrichedGeoJson, sortTimesByDay };
+};
 
 /**
  * Prevent line segments from wrapping around the globe when crossing the antimeridian.
@@ -187,7 +325,15 @@ const extractSortedPoints = (
       f.properties &&
       f.properties.Sequence !== undefined
     ) {
-      if (maxDayCount !== Infinity && f.properties["Day Count"] !== undefined) {
+      if (maxDayCount !== Infinity && f.properties._sortTime !== undefined) {
+        const sortTime = Number(f.properties._sortTime);
+        if (!Number.isNaN(sortTime) && sortTime > maxDayCount) {
+          continue;
+        }
+      } else if (
+        maxDayCount !== Infinity &&
+        f.properties["Day Count"] !== undefined
+      ) {
         const dayCount = Number(f.properties["Day Count"]);
         if (!Number.isNaN(dayCount) && dayCount > maxDayCount) {
           continue;
@@ -275,32 +421,28 @@ const updateGeoJsonTimeline = (
   upsertConnectionLine(map, points);
 
   if (map.getLayer(GEOJSON_POINTS_LAYER_ID)) {
-    const dateFilter = ["<=", ["to-number", ["get", "Day Count"]], maxDayCount];
+    const dateFilter = ["<=", ["to-number", ["get", "_sortTime"]], maxDayCount];
     map.setFilter(GEOJSON_POINTS_LAYER_ID, dateFilter);
   }
 };
 
 const renderGeoJsonTimeline = (
   map,
-  geojson,
+  enrichedGeoJson,
   maxDayCount,
   deploymentMetadata = null,
 ) => {
-  const coloredGeoJson = addDeploymentColorsToGeoJson(
-    geojson,
-    deploymentMetadata,
-  );
   if (map.getSource(GEOJSON_SOURCE_ID)) {
-    map.getSource(GEOJSON_SOURCE_ID).setData(coloredGeoJson);
+    map.getSource(GEOJSON_SOURCE_ID).setData(enrichedGeoJson);
   } else {
     map.addSource(GEOJSON_SOURCE_ID, {
       type: "geojson",
-      data: coloredGeoJson,
+      data: enrichedGeoJson,
     });
   }
 
   const points = extractSortedPoints(
-    geojson.features,
+    enrichedGeoJson.features,
     maxDayCount,
     deploymentMetadata,
   );
@@ -324,7 +466,7 @@ const renderGeoJsonTimeline = (
     });
   }
 
-  updateGeoJsonTimeline(map, geojson, maxDayCount, deploymentMetadata);
+  updateGeoJsonTimeline(map, enrichedGeoJson, maxDayCount, deploymentMetadata);
 };
 
 const applyDeploymentOpacity = (map, selectedDeployment) => {
@@ -367,6 +509,8 @@ const applyDeploymentOpacity = (map, selectedDeployment) => {
 const ShipTimelineMapCanvas = ({
   currentDateNum,
   setCurrentDateNum,
+  advancing = false,
+  intervalMs = 200,
   onPauseTimeline,
 }) => {
   const mapContainerRef = useRef(null);
@@ -374,8 +518,11 @@ const ShipTimelineMapCanvas = ({
   const popupRef = useRef(null);
   const popupRootRef = useRef(null);
   const geoJsonDataRef = useRef(null);
+  const sortTimesByDayRef = useRef(new Map());
   const deploymentMetadataRef = useRef(null);
   const currentDateNumRef = useRef(currentDateNum);
+  const prevDateNumRef = useRef(currentDateNum);
+  const animationFrameRef = useRef(null);
   const [browserType, setBrowserType] = useState("");
   const [deployments, setDeployments] = useState([]);
   const [selectedDeployment, setSelectedDeployment] = useState(null);
@@ -394,10 +541,6 @@ const ShipTimelineMapCanvas = ({
       style: styleId,
       center: [-157.96, 21.36],
       zoom: 3,
-      maxBounds: [
-        [-180, -80],
-        [180, 80],
-      ],
     });
 
     mapRef.current.addControl(new mapboxgl.NavigationControl(), "bottom-left");
@@ -465,9 +608,12 @@ const ShipTimelineMapCanvas = ({
       map.getCanvas().style.cursor = "";
     };
 
+    const handleMoveEnd = () => clampToPacific(map);
+
     map.on("click", GEOJSON_POINTS_LAYER_ID, handlePointClick);
     map.on("mouseenter", GEOJSON_POINTS_LAYER_ID, handlePointMouseEnter);
     map.on("mouseleave", GEOJSON_POINTS_LAYER_ID, handlePointMouseLeave);
+    map.on("moveend", handleMoveEnd);
 
     let isCancelled = false;
     const abortController = new AbortController();
@@ -506,16 +652,21 @@ const ShipTimelineMapCanvas = ({
             Array.isArray(geojson.features) &&
             geojson.features.length > 0
           ) {
-            geoJsonDataRef.current = geojson;
+            const { enrichedGeoJson, sortTimesByDay } = enrichGeoJsonFeatures(
+              geojson,
+              deploymentMetadataRef.current,
+            );
+            geoJsonDataRef.current = enrichedGeoJson;
+            sortTimesByDayRef.current = sortTimesByDay;
             setDeployments(
               extractDeploymentsFromGeoJson(
-                geojson,
+                enrichedGeoJson,
                 deploymentMetadataRef.current,
               ),
             );
             renderGeoJsonTimeline(
               map,
-              geojson,
+              enrichedGeoJson,
               currentDateNumRef.current,
               deploymentMetadataRef.current,
             );
@@ -535,10 +686,16 @@ const ShipTimelineMapCanvas = ({
       map.off("click", GEOJSON_POINTS_LAYER_ID, handlePointClick);
       map.off("mouseenter", GEOJSON_POINTS_LAYER_ID, handlePointMouseEnter);
       map.off("mouseleave", GEOJSON_POINTS_LAYER_ID, handlePointMouseLeave);
+      map.off("moveend", handleMoveEnd);
       popupRef.current?.remove();
       popupRootRef.current?.unmount();
       popupRootRef.current = null;
+      if (animationFrameRef.current !== null) {
+        cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
+      }
       geoJsonDataRef.current = null;
+      sortTimesByDayRef.current = new Map();
       deploymentMetadataRef.current = null;
       map.remove();
     };
@@ -563,17 +720,78 @@ const ShipTimelineMapCanvas = ({
 
   useEffect(() => {
     const map = mapRef.current;
+    const prevDateNum = prevDateNumRef.current;
+    prevDateNumRef.current = currentDateNum;
+
+    if (animationFrameRef.current !== null) {
+      cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
+    }
+
     if (!map || !geoJsonDataRef.current) {
       return;
     }
 
-    updateGeoJsonTimeline(
-      map,
-      geoJsonDataRef.current,
-      currentDateNum,
-      deploymentMetadataRef.current,
-    );
-  }, [currentDateNum]);
+    const daySortTimes = sortTimesByDayRef.current.get(currentDateNum);
+    const shouldAnimateDay =
+      advancing &&
+      currentDateNum === prevDateNum + 1 &&
+      intervalMs > 0 &&
+      daySortTimes &&
+      daySortTimes.length > 0;
+
+    if (!shouldAnimateDay) {
+      updateGeoJsonTimeline(
+        map,
+        geoJsonDataRef.current,
+        currentDateNum,
+        deploymentMetadataRef.current,
+      );
+      return;
+    }
+
+    const startTime = performance.now();
+    let lastVisibleCount = -1;
+
+    const step = (now) => {
+      const progress = Math.min((now - startTime) / intervalMs, 1);
+      const cutoff = prevDateNum + progress;
+
+      let visibleCount = 0;
+      for (let i = 0; i < daySortTimes.length; i += 1) {
+        if (daySortTimes[i] <= cutoff) {
+          visibleCount += 1;
+        } else {
+          break;
+        }
+      }
+
+      if (visibleCount !== lastVisibleCount || progress >= 1) {
+        lastVisibleCount = visibleCount;
+        updateGeoJsonTimeline(
+          map,
+          geoJsonDataRef.current,
+          progress >= 1 ? currentDateNum : cutoff,
+          deploymentMetadataRef.current,
+        );
+      }
+
+      if (progress < 1) {
+        animationFrameRef.current = requestAnimationFrame(step);
+      } else {
+        animationFrameRef.current = null;
+      }
+    };
+
+    animationFrameRef.current = requestAnimationFrame(step);
+
+    return () => {
+      if (animationFrameRef.current !== null) {
+        cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
+      }
+    };
+  }, [currentDateNum, advancing, intervalMs]);
 
   useEffect(() => {
     if (selectedDeployment === null) {

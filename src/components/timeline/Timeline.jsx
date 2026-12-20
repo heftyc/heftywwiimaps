@@ -18,6 +18,7 @@ const Timeline = ({
   maxDateNum,
   advancing: controlledAdvancing,
   setAdvancing: setControlledAdvancing,
+  intervalMs = 200,
 }) => {
   const [internalAdvancing, setInternalAdvancing] = useState(false);
   const advancing =
@@ -86,13 +87,13 @@ const Timeline = ({
     if (advancing && dateNum < maxDateNum) {
       intervalId = setInterval(() => {
         updateDateNum(dateNum + 1);
-      }, 200);
+      }, intervalMs);
     } else {
       setAdvancing(false);
     }
 
     return () => clearInterval(intervalId);
-  }, [advancing, dateNum, maxDateNum]);
+  }, [advancing, dateNum, maxDateNum, intervalMs]);
 
   return (
     <div className="timeline">
