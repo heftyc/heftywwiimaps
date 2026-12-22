@@ -55,20 +55,6 @@ const clampToPacific = (map) => {
   }
 };
 
-// Maps numeric GeoJSON "Deployment" values to display colors.
-const DEPLOYMENT_COLOR_MAP = {
-  1: "#e6194b",
-  2: "#3cb44b",
-  3: "#4363d8",
-  4: "#f58231",
-  5: "#42d4f4",
-  6: "#911eb4",
-  7: "#f032e6",
-  8: "#bfef45",
-  9: "#fabed4",
-  10: "#469990",
-};
-
 // Maps numeric GeoJSON "icon" values to filenames in /src/assets/images/icons/.
 const POINT_ICON_MAP = {
   // Example: 1: "anchor.svg",
@@ -221,7 +207,6 @@ const getDeploymentColor = (deployment, deploymentMetadata = null) => {
 
   return (
     deploymentMetadata?.get(numericDeployment)?.color ??
-    DEPLOYMENT_COLOR_MAP[numericDeployment] ??
     DEFAULT_DEPLOYMENT_COLOR
   );
 };
@@ -322,10 +307,10 @@ const formatTimeZone = (rawTimeDifference) => {
     return "";
   }
 
-  // US Navy Zone Description: GCT = local time + Time Difference, so local = GCT - Time Difference.
+  // US Navy Zone Description: GMT = local time + Time Difference, so local = GMT - Time Difference.
   const offset = -parsedDiff;
   if (offset === 0) {
-    return "GCT";
+    return "GMT";
   }
 
   const sign = offset > 0 ? "+" : "-";
@@ -334,16 +319,16 @@ const formatTimeZone = (rawTimeDifference) => {
   const minutes = Math.round((absOffset - hours) * 60);
 
   if (minutes === 0) {
-    return `GCT${sign}${hours}`;
+    return `GMT${sign}${hours}`;
   }
 
-  return `GCT${sign}${hours}:${String(minutes).padStart(2, "0")}`;
+  return `GMT${sign}${hours}:${String(minutes).padStart(2, "0")}`;
 };
 
 /**
- * Enrich GeoJSON features with deployment metadata and a GCT-ordered `_sortTime`.
- * All points belonging to Day Count D are mapped into [D - 1, D] in GCT chronological order
- * (using US Navy Zone Description: GCT = local time + Time Difference).
+ * Enrich GeoJSON features with deployment metadata and a GMT-ordered `_sortTime`.
+ * All points belonging to Day Count D are mapped into [D - 1, D] in GMT chronological order
+ * (using US Navy Zone Description: GMT = local time + Time Difference).
  */
 const enrichGeoJsonFeatures = (
   geojson,
@@ -399,9 +384,7 @@ const enrichGeoJsonFeatures = (
     const first = entries[0];
     const minRawGct = Math.min(...entries.map((e) => e.rawGctOffset));
     const base = Math.min(minRawGct, first.rawGctOffset - first.localHours);
-    const maxRelHour = Math.max(
-      ...entries.map((e) => e.rawGctOffset - base),
-    );
+    const maxRelHour = Math.max(...entries.map((e) => e.rawGctOffset - base));
     const span = Math.max(24, maxRelHour);
 
     const daySortTimes = [];
@@ -658,12 +641,7 @@ const upsertConnectionLine = (map, points, partialSegment = null) => {
   }
 };
 
-const updateGeoJsonTimeline = (
-  map,
-  allPoints,
-  maxDayCount,
-  options = {},
-) => {
+const updateGeoJsonTimeline = (map, allPoints, maxDayCount, options = {}) => {
   const {
     windowStart = null,
     windowEnd = null,
@@ -1066,11 +1044,7 @@ const ShipTimelineMapCanvas = ({
       daySortTimes.length > 0;
 
     if (!shouldAnimateDay) {
-      updateGeoJsonTimeline(
-        map,
-        allSortedPointsRef.current,
-        currentDateNum,
-      );
+      updateGeoJsonTimeline(map, allSortedPointsRef.current, currentDateNum);
       return;
     }
 

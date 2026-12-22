@@ -8,6 +8,8 @@ import stepForwardImage from "../../assets/images/icons/step-forward.svg";
 import stepBackImage from "../../assets/images/icons/step-back.svg";
 import "./Timeline.css";
 
+const SPEED_MULTIPLIERS = [1, 2, 4, 0.25, 0.5];
+
 /**startDate: js Date for the start of the timeline.
  * maxDateNum: integer - total number of days on the timeline
  */
@@ -18,12 +20,21 @@ const Timeline = ({
   maxDateNum,
   advancing: controlledAdvancing,
   setAdvancing: setControlledAdvancing,
+  speedMultiplier: controlledSpeedMultiplier,
+  setSpeedMultiplier: setControlledSpeedMultiplier,
   intervalMs = 200,
 }) => {
   const [internalAdvancing, setInternalAdvancing] = useState(false);
   const advancing =
     controlledAdvancing !== undefined ? controlledAdvancing : internalAdvancing;
   const setAdvancing = setControlledAdvancing ?? setInternalAdvancing;
+  const [internalSpeedMultiplier, setInternalSpeedMultiplier] = useState(1);
+  const speedMultiplier =
+    controlledSpeedMultiplier !== undefined
+      ? controlledSpeedMultiplier
+      : internalSpeedMultiplier;
+  const setSpeedMultiplier =
+    setControlledSpeedMultiplier ?? setInternalSpeedMultiplier;
   const [dateNum, setDateNum] = useState(maxDateNum);
 
   const initialCurrentDate = new Date(startDate);
@@ -78,22 +89,30 @@ const Timeline = ({
     }
   };
 
+  const handleSpeedCycle = () => {
+    const currentIndex = SPEED_MULTIPLIERS.indexOf(speedMultiplier);
+    const nextIndex = (currentIndex + 1) % SPEED_MULTIPLIERS.length;
+    setSpeedMultiplier(SPEED_MULTIPLIERS[nextIndex]);
+  };
+
   const handleSliderChange = (event) => {
     updateDateNum(parseInt(event.target.value));
   };
+
+  const effectiveIntervalMs = intervalMs / speedMultiplier;
 
   useEffect(() => {
     let intervalId;
     if (advancing && dateNum < maxDateNum) {
       intervalId = setInterval(() => {
         updateDateNum(dateNum + 1);
-      }, intervalMs);
+      }, effectiveIntervalMs);
     } else {
       setAdvancing(false);
     }
 
     return () => clearInterval(intervalId);
-  }, [advancing, dateNum, maxDateNum, intervalMs]);
+  }, [advancing, dateNum, maxDateNum, effectiveIntervalMs]);
 
   return (
     <div className="timeline">
@@ -134,6 +153,15 @@ const Timeline = ({
 
         <button className="timeline-fast-forward" onClick={handleFastForward}>
           <img src={fastForwardImage} />
+        </button>
+
+        <button
+          className="timeline-speed"
+          onClick={handleSpeedCycle}
+          title="Change playback speed"
+          aria-label={`Playback speed ${speedMultiplier}x`}
+        >
+          {speedMultiplier}x
         </button>
       </div>
     </div>

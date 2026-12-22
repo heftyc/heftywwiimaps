@@ -9,6 +9,7 @@ function ShipTimelineMap() {
   const [maxDateNum] = useState(1251);
   const [currentDateNum, setCurrentDateNum] = useState(maxDateNum);
   const [advancing, setAdvancing] = useState(false);
+  const [speedMultiplier, setSpeedMultiplier] = useState(1);
 
   useEffect(() => {
     const originalOverflow = document.body.style.overflow;
@@ -31,13 +32,15 @@ function ShipTimelineMap() {
         setCurrentDateNum={setCurrentDateNum}
         advancing={advancing}
         setAdvancing={setAdvancing}
+        speedMultiplier={speedMultiplier}
+        setSpeedMultiplier={setSpeedMultiplier}
         intervalMs={TIMELINE_INTERVAL_MS}
       />
       <ShipTimelineMapCanvas
         currentDateNum={currentDateNum}
         setCurrentDateNum={setCurrentDateNum}
         advancing={advancing}
-        intervalMs={TIMELINE_INTERVAL_MS}
+        intervalMs={TIMELINE_INTERVAL_MS / speedMultiplier}
         onPauseTimeline={() => setAdvancing(false)}
       />
     </div>

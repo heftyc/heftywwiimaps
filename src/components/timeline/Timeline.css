@@ -4,8 +4,8 @@
   left: 50%;
   bottom: 2%;
   transform: translate(-50%, 0%);
-  min-width: 300px;
-  max-width: 40%;
+  min-width: 360px;
+  max-width: 45%;
   anchor-name: --timeline-anchor;
   z-index: -1;
 
@@ -134,6 +134,19 @@
 
 .timeline-buttons > button:hover img {
   opacity: 1;
+}
+
+.timeline-buttons > .timeline-speed {
+  min-width: 58px;
+  height: 38px;
+  font-size: medium;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.timeline-buttons > .timeline-speed:hover {
+  color: #ffffff;
 }
 
 @media (max-width: 700px) {
